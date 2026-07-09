@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kruispunt">
+<title>Kruispunt Meester 🚦</title>
+<style>
+  :root{
+    --bg:#20242b; --panel:#2b313b; --txt:#eef1f5; --accent:#ffb020;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{
+    background:#6f9e57; color:var(--txt);
+    font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;
+    position:fixed; inset:0; overflow:hidden;
+    user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+    touch-action:manipulation; overscroll-behavior:none;
+  }
+  #wrap{position:fixed; inset:0;}
+  canvas{
+    position:absolute; inset:0; display:block; cursor:default;
+    touch-action:none; -webkit-tap-highlight-color:transparent;
+  }
+  #hud{
+    position:fixed; z-index:4;
+    top:calc(6px + env(safe-area-inset-top));
+    left:calc(10px + env(safe-area-inset-left));
+    right:calc(10px + env(safe-area-inset-right));
+    display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+    padding:8px 16px; font-size:17px;
+    background:rgba(20,22,28,.72); border:1px solid rgba(74,82,98,.6);
+    border-radius:14px; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+  }
+  #hud .spacer{flex:1;}
+  #hud .stat b{color:var(--accent); font-variant-numeric:tabular-nums;}
+  #hud button{
+    background:var(--panel); color:var(--txt); border:1px solid #444c58;
+    border-radius:10px; padding:9px 16px; font-size:16px; cursor:pointer;
+    min-height:42px; touch-action:manipulation;
+  }
+  #hud button:hover{border-color:var(--accent);}
+  #banner{
+    position:fixed; top:calc(env(safe-area-inset-top) + 70px); left:50%; transform:translateX(-50%);
+    background:rgba(20,22,28,.88); border:1px solid #4a5262; border-radius:10px;
+    padding:8px 18px; font-size:17px; pointer-events:none; opacity:0;
+    transition:opacity .25s; white-space:nowrap; z-index:5; max-width:94vw;
+  }
+  .overlay{
+    position:absolute; inset:0; display:flex; justify-content:center; align-items:center;
+    background:rgba(15,17,22,.78); z-index:10; backdrop-filter:blur(3px);
+  }
+  .card{
+    background:var(--panel); border:1px solid #4a5262; border-radius:16px;
+    padding:28px 34px; width:min(560px, 92vw); max-height:86vh; overflow-y:auto;
+    text-align:center; box-shadow:0 10px 40px rgba(0,0,0,.6);
+  }
+  .card button{min-height:48px; touch-action:manipulation;}
+  .card h1{font-size:26px; margin-bottom:14px;}
+  .card p{font-size:15.5px; line-height:1.55; margin-bottom:10px; text-align:left;}
+  .card .big{font-size:42px; margin:10px 0;}
+  .card button{
+    margin-top:14px; background:var(--accent); color:#1b1d22; font-weight:700;
+    border:none; border-radius:10px; padding:12px 34px; font-size:18px; cursor:pointer;
+  }
+  .card button:hover{filter:brightness(1.1);}
+  .hidden{display:none !important;}
+  kbd{background:#1b1f26; border:1px solid #4a5262; border-radius:4px; padding:1px 6px; font-size:13px;}
+</style>
+</head>
+<body>
+<div id="hud">
+  <span class="stat">Score <b id="score">0</b></span>
+  <span class="stat" id="lives">❤️❤️❤️</span>
+  <span class="stat">Tijd <b id="time">0:00</b></span>
+  <span class="spacer"></span>
+  <button id="muteBtn" title="Geluid aan/uit (M)">🔊</button>
+  <button id="pauseBtn" title="Pauze (P)">⏸ Pauze</button>
+</div>
+<div id="wrap">
+  <canvas id="cv" width="900" height="900"></canvas>
+  <div id="banner"></div>
+
+  <div class="overlay" id="startOverlay">
+    <div class="card">
+      <h1>🚦 Kruispunt Meester</h1>
+      <p>Jij bent de verkeersregelinstallatie van een Nederlands kruispunt met <b>voorsorteerstroken</b>. Auto's, fietsers en voetgangers willen allemaal oversteken — en af en toe komt er een <b>ambulance</b> die niet stopt voor rood!</p>
+      <p>👆 <b>Tik of klik op een stoplicht</b> om het op groen te zetten. Tik nogmaals en het gaat via <span style="color:#f90">oranje</span> automatisch terug naar rood.</p>
+      <p>⚠️ Zet je conflicterende richtingen tegelijk op groen, dan <b>botst</b> het verkeer. Elke botsing kost een leven — bij drie botsingen is het spel voorbij.</p>
+      <p>Elke voorsorteerstrook (linksaf ⬅ / rechtdoor ⬆ / rechtsaf ➡) heeft zijn eigen licht, en elke arm heeft ook een fietslicht 🚲 en voetgangerslicht 🚶.</p>
+      <p style="text-align:center; color:#aab3c0;">Sneltoetsen (toetsenbord): <kbd>P</kbd> pauze &nbsp; <kbd>M</kbd> geluid</p>
+      <button id="startBtn">Start het verkeer!</button>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="overOverlay">
+    <div class="card">
+      <h1>💥 Game over</h1>
+      <p style="text-align:center;">Drie botsingen — de wethouder is niet blij.</p>
+      <div class="big">Score: <b id="finalScore" style="color:var(--accent)">0</b></div>
+      <p style="text-align:center;" id="finalStats"></p>
+      <button id="restartBtn">Opnieuw spelen</button>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="pauseOverlay">
+    <div class="card">
+      <h1>⏸ Gepauzeerd</h1>
+      <button id="resumeBtn">Verder spelen</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ================================================================
+   KRUISPUNT MEESTER — top-down Nederlands kruispunt-spel
+   Eén canvas, geen dependencies.
+   Armen: 0 = zuid, 1 = west, 2 = noord, 3 = oost
+   Per arm: 3 voorsorteerstroken (L/S/R) + fietsoversteek + zebrapad
+   ================================================================ */
+
+const W = 900, CX = 450, CY = 450;
+const LANE = 28;
+const BOX = 84;            // halve grootte kruisingsvlak
+const STOP_D = 148;        // stopstreep-afstand vanaf centrum
+const BIKE_D = 100;        // fietsoversteek
+const ZEB_D  = 122;        // zebrapad
+const ACC = 65, DEC = 95;  // px/s²
+const ORANGE_T = 2.3, BIKE_ORANGE_T = 1.8, PED_BLINK_T = 2.8;
+const ARM_NAMES = ['zuiden','westen','noorden','oosten'];
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+
+/* ---------- geometrie-helpers ---------- */
+function rotPt(x, y, k){          // roteer k×90° CW om het centrum
+  for(let i=0;i<k;i++){ const dx=x-CX, dy=y-CY; x=CX-dy; y=CY+dx; }
+  return [x,y];
+}
+function linePts(ax,ay,bx,by){
+  const n = Math.max(2, Math.ceil(Math.hypot(bx-ax,by-ay)/7));
+  const out=[]; for(let i=0;i<=n;i++) out.push([ax+(bx-ax)*i/n, ay+(by-ay)*i/n]);
+  return out;
+}
+function quadPts(ax,ay,cx2,cy2,bx,by,n=30){
+  const out=[];
+  for(let i=0;i<=n;i++){ const t=i/n, u=1-t;
+    out.push([u*u*ax+2*u*t*cx2+t*t*bx, u*u*ay+2*u*t*cy2+t*t*by]); }
+  return out;
+}
+function buildPath(segs, arm){
+  const pts=[];
+  for(const s of segs) for(const p of s){
+    const [x,y]=rotPt(p[0],p[1],arm);
+    const last=pts[pts.length-1];
+    if(!last || Math.hypot(x-last[0],y-last[1])>0.5) pts.push([x,y]);
+  }
+  const d=[0];
+  for(let i=1;i<pts.length;i++) d[i]=d[i-1]+Math.hypot(pts[i][0]-pts[i-1][0], pts[i][1]-pts[i-1][1]);
+  return {pts, d, len:d[d.length-1]};
+}
+function posAt(path, s){
+  const {pts,d}=path;
+  if(s<=0){ const [a,b]=[pts[0],pts[1]]; return withAng(a,b,a); }
+  if(s>=path.len){ const n=pts.length; const [a,b]=[pts[n-2],pts[n-1]]; return withAng(a,b,b); }
+  let lo=0, hi=d.length-1;
+  while(lo+1<hi){ const m=(lo+hi)>>1; (d[m]<=s)?lo=m:hi=m; }
+  const t=(s-d[lo])/(d[hi]-d[lo]||1);
+  const a=pts[lo], b=pts[hi];
+  return withAng(a,b,[a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t]);
+}
+function withAng(a,b,p){
+  const ang=Math.atan2(b[1]-a[1], b[0]-a[0]);
+  return {x:p[0], y:p[1], ang, hx:Math.cos(ang), hy:Math.sin(ang)};
+}
+
+/* ---------- routes (canoniek = zuid-arm, rijdend omhoog) ----------
+   Voorsorteerstroken (inkomend): L x=464, S x=492, R x=520
+   Uitgaand:                       binnen x=436, buiten x=408          */
+const MOVES = ['L','S','R'];
+const carPaths = [];   // carPaths[arm][m]
+for(let arm=0; arm<4; arm++){
+  carPaths[arm] = [
+    buildPath([ linePts(464,940, 464,534),
+                quadPts(464,534, 464,436, 366,436),
+                linePts(366,436, -60,436) ], arm),                 // linksaf
+    buildPath([ linePts(492,940, 492,-60) ], arm),                 // rechtdoor
+    buildPath([ linePts(520,940, 520,552),
+                quadPts(520,552, 520,492, 552,492, 20),
+                linePts(552,492, 960,492) ], arm),                 // rechtsaf
+  ];
+}
+const CAR_STOP_S = 940-(CY+STOP_D);   // afstand spawn → stopstreep (342)
+
+const bikePaths=[], pedPaths=[];      // [arm][side 0=west→oost, 1=oost→west]
+for(let arm=0; arm<4; arm++){
+  bikePaths[arm]=[ buildPath([linePts(372,550, 556,550)],arm),
+                   buildPath([linePts(556,550, 372,550)],arm) ];
+  pedPaths[arm]=[ buildPath([linePts(378,572, 550,572)],arm),
+                  buildPath([linePts(550,572, 378,572)],arm) ];
+}
+const BIKE_STOP_S = 16, PED_STOP_S = 12;
+
+/* ---------- stoplichten ---------- */
+// state: 'red' | 'green' | 'orange'  (ped: 'orange' = knipperen)
+const lights = [];
+const carLight=[], bikeLight=[], pedLight=[];
+for(let arm=0; arm<4; arm++){
+  carLight[arm]=[];
+  for(let m=0;m<3;m++){
+    const off=[14,42,70][m];
+    const [x,y]=rotPt(CX+off, CY+STOP_D-8, arm);
+    const L={kind:'car', arm, m, x, y, state:'red', t:0, hitR:15};
+    carLight[arm][m]=L; lights.push(L);
+  }
+  { const [x,y]=rotPt(560,538,arm);
+    const L={kind:'bike', arm, x, y, state:'red', t:0, hitR:14};
+    bikeLight[arm]=L; lights.push(L); }
+  { const [x,y]=rotPt(560,584,arm);
+    const L={kind:'ped', arm, x, y, state:'red', t:0, hitR:14};
+    pedLight[arm]=L; lights.push(L); }
+}
+function clickLight(L){
+  if(L.state==='red'){ L.state='green'; sfxClick(660); L.flash=.4; }
+  else if(L.state==='green'){
+    L.state='orange';
+    L.t = L.kind==='car'?ORANGE_T : L.kind==='bike'?BIKE_ORANGE_T : PED_BLINK_T;
+    sfxClick(440); L.flash=.4;
+  }
+}
+
+/* ---------- spelstatus ---------- */
+const G = {
+  state:'start', t:0, score:0, lives:3,
+  cars:[], bikes:[], peds:[],
+  carTimer:1.2, bikeTimer:2.5, pedTimer:3.5, ambTimer:42,
+  ambActive:false, lastLifeLoss:-9, shake:0,
+  stats:{cars:0,bikes:0,peds:0,ambs:0},
+  effects:[], floats:[],
+  muted:false, paused:false,
+};
+window.G = G; window.lights = lights;
+window.carLight = carLight; window.bikeLight = bikeLight; window.pedLight = pedLight;
+
+/* ---------- audio ---------- */
+let AC=null, sirenNodes=null;
+function audio(){
+  if(!AC) AC=new (window.AudioContext||window.webkitAudioContext)();
+  if(AC.state==='suspended') AC.resume();   // iOS: unlock na eerste tik
+  return AC;
+}
+function sfxClick(f){
+  if(G.muted) return;
+  try{ const a=audio(), o=a.createOscillator(), g=a.createGain();
+    o.type='square'; o.frequency.value=f; g.gain.value=.04;
+    g.gain.exponentialRampToValueAtTime(.001, a.currentTime+.09);
+    o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime+.1);
+  }catch(e){}
+}
+function sfxCrash(){
+  if(G.muted) return;
+  try{ const a=audio();
+    const o=a.createOscillator(), g=a.createGain();
+    o.type='sawtooth'; o.frequency.setValueAtTime(120,a.currentTime);
+    o.frequency.exponentialRampToValueAtTime(35, a.currentTime+.4);
+    g.gain.setValueAtTime(.22,a.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001,a.currentTime+.45);
+    o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime+.5);
+    const buf=a.createBuffer(1, a.sampleRate*.25, a.sampleRate);
+    const ch=buf.getChannelData(0);
+    for(let i=0;i<ch.length;i++) ch[i]=(Math.random()*2-1)*(1-i/ch.length);
+    const n=a.createBufferSource(); n.buffer=buf;
+    const ng=a.createGain(); ng.gain.value=.15;
+    n.connect(ng).connect(a.destination); n.start();
+  }catch(e){}
+}
+function sirenStart(){
+  if(G.muted || sirenNodes) return;
+  try{ const a=audio(), o=a.createOscillator(), g=a.createGain();
+    o.type='triangle'; o.frequency.value=660; g.gain.value=.045;
+    o.connect(g).connect(a.destination); o.start();
+    const iv=setInterval(()=>{ if(o.frequency) o.frequency.value = o.frequency.value>560?470:660; }, 600);
+    sirenNodes={o,g,iv};
+  }catch(e){}
+}
+function sirenStop(){
+  if(!sirenNodes) return;
+  clearInterval(sirenNodes.iv);
+  try{ sirenNodes.o.stop(); }catch(e){}
+  sirenNodes=null;
+}
+
+/* ---------- spawnen ---------- */
+const CAR_COLORS=['#c94f4f','#4f7ec9','#4fa86a','#c9a24f','#8a5fc0','#d07b3a','#5bb7bd','#b8b8c2','#6a6f7a','#e0e0e6'];
+function spawnCar(isAmb=false){
+  const arm=(Math.random()*4)|0;
+  let m; const r=Math.random();
+  m = isAmb ? 1 : (r<.28?0 : r<.72?1 : 2);
+  const path=carPaths[arm][m];
+  for(const c of G.cars)                       // spawn niet boven op een ander
+    if(c.path===path && c.s<85 && !c.gone) return false;
+  G.cars.push({
+    kind:isAmb?'amb':'car', arm, m, path, s:0, v:isAmb?70:55,
+    vmax:isAmb?118:(74+Math.random()*16), len:isAmb?38:34, wid:isAmb?18:17,
+    color:isAmb?'#f4f4f0':CAR_COLORS[(Math.random()*CAR_COLORS.length)|0],
+    crashed:false, crashT:0, passOrange:false, ignoreLights:isAmb,
+    gone:false, x:0,y:0,hx:0,hy:-1,ang:0, blink:0,
+  });
+  return true;
+}
+function spawnBike(){
+  const arm=(Math.random()*4)|0, side=(Math.random()*2)|0;
+  const path=bikePaths[arm][side];
+  for(const b of G.bikes) if(b.path===path && b.s<26 && !b.gone) return;
+  G.bikes.push({kind:'bike', arm, path, s:0, v:0, vmax:56+Math.random()*14,
+    color:CAR_COLORS[(Math.random()*CAR_COLORS.length)|0],
+    crashed:false, crashT:0, passOrange:false, gone:false, x:0,y:0,hx:0,hy:0,ang:0});
+}
+function spawnPed(){
+  const arm=(Math.random()*4)|0, side=(Math.random()*2)|0;
+  const path=pedPaths[arm][side];
+  for(const p of G.peds) if(p.path===path && p.s<18 && !p.gone) return;
+  G.peds.push({kind:'ped', arm, path, s:0, v:0, vmax:24+Math.random()*10,
+    color:['#e8c07a','#d98f8f','#9fd0e8','#c5e89f','#e8e8e8'][(Math.random()*5)|0],
+    crashed:false, crashT:0, passOrange:false, gone:false, x:0,y:0,hx:0,hy:0,ang:0, bob:Math.random()*7});
+}
+function spawnAmbulance(){
+  if(spawnCar(true)){
+    const amb=G.cars[G.cars.length-1];
+    say('🚑 Ambulance nadert vanuit het '+ARM_NAMES[amb.arm]+'! Maak de baan vrij!', 4000);
+    G.ambActive=true; sirenStart();
+  } else { G.ambTimer=2; }   // strook vol → probeer zo weer
+}
+
+/* ---------- besturing / snelheid ---------- */
+function lightState(e){
+  if(e.kind==='car'||e.kind==='amb') return carLight[e.arm][e.m].state;
+  if(e.kind==='bike') return bikeLight[e.arm].state;
+  return pedLight[e.arm].state;
+}
+function stopDistFor(e, stopS){
+  // afstand tot verplicht stoppunt (Infinity = vrij baan)
+  let d=Infinity;
+  if(!e.ignoreLights && e.s < stopS-1){
+    const st=lightState(e);
+    if(st==='red'){ d=stopS-e.s; e.passOrange=false; }
+    else if(st==='orange'){
+      if(!e.passOrange){
+        const need=e.v*e.v/(2*DEC);
+        if(stopS-e.s > need+7) d=stopS-e.s; else e.passOrange=true;
+      }
+    } else e.passOrange=false;
+  }
+  return d;
+}
+function aheadDist(e, others){
+  // dichtstbijzijnde relevante obstakel recht vooruit (zelfde richting of wrak)
+  let d=Infinity;
+  for(const o of others){
+    if(o===e || o.gone) continue;
+    const dx=o.x-e.x, dy=o.y-e.y;
+    const along=dx*e.hx+dy*e.hy;
+    if(along<=2 || along>95) continue;
+    const lat=Math.abs(dx*e.hy - dy*e.hx);
+    if(lat>15) continue;
+    const sameDir=(o.hx*e.hx+o.hy*e.hy)>0.55;
+    if(sameDir || o.crashed){
+      d=Math.min(d, along - (e.len||10)/2 - (o.len||10)/2);
+    }
+  }
+  return d;
+}
+function drive(e, stopD, dt){
+  const gap=stopD-5;
+  const vAllow = gap<=0 ? 0 : Math.sqrt(2*DEC*Math.max(0,gap));
+  const vT=Math.min(e.vmax, vAllow);
+  if(e.v<vT) e.v=Math.min(vT, e.v+ACC*dt);
+  else       e.v=Math.max(vT, e.v-DEC*1.5*dt);
+  if(e.v<0.4 && vT<1) e.v=0;
+  e.s+=e.v*dt;
+}
+function redWall(e, stopS, sBefore){
+  // harde waarborg: niemand glipt ooit door rood
+  if(e.ignoreLights || e.passOrange) return;
+  if(sBefore < stopS-1 && e.s > stopS-2 && lightState(e)==='red'){ e.s=stopS-2; e.v=0; }
+}
+
+/* ---------- botsingen ---------- */
+function circlesOf(e){
+  if(e.kind==='car'||e.kind==='amb')
+    return [[e.x+e.hx*10, e.y+e.hy*10, 8],[e.x-e.hx*10, e.y-e.hy*10, 8]];
+  if(e.kind==='bike') return [[e.x,e.y,5]];
+  return [[e.x,e.y,4.2]];
+}
+function collide(a,b){
+  for(const [x1,y1,r1] of circlesOf(a))
+    for(const [x2,y2,r2] of circlesOf(b))
+      if((x1-x2)**2+(y1-y2)**2 < (r1+r2)**2) return true;
+  return false;
+}
+function crash(a,b){
+  const nw=[a,b].filter(e=>!e.crashed);
+  for(const e of nw){ e.crashed=true; e.crashT=0; e.v=0; }
+  if(!nw.length) return;
+  const mx=(a.x+b.x)/2, my=(a.y+b.y)/2;
+  for(let i=0;i<16;i++) G.effects.push({x:mx,y:my,
+    vx:(Math.random()-.5)*160, vy:(Math.random()-.5)*160,
+    t:0, life:.5+Math.random()*.5, c:Math.random()<.5?'#ffb020':'#ff5030'});
+  G.shake=9; sfxCrash();
+  if(G.t-G.lastLifeLoss>2){
+    G.lastLifeLoss=G.t; G.lives--;
+    const hit = a.kind==='amb'||b.kind==='amb' ? ' De ambulance is geraakt!' : '';
+    say('💥 Botsing!'+hit+' −1 leven', 2600);
+    updateHud();
+    if(G.lives<=0) gameOver();
+  }
+}
+
+/* ---------- update ---------- */
+function update(dt){
+  G.t+=dt;
+
+  // lichten: oranje/knipperen loopt automatisch af naar rood
+  for(const L of lights){
+    if(L.state==='orange'){ L.t-=dt; if(L.t<=0) L.state='red'; }
+    if(L.flash>0) L.flash-=dt;
+  }
+
+  // spawnen (drukte loopt langzaam op)
+  const carIv=Math.max(1.15, 3.0-G.t*.007);
+  G.carTimer-=dt; if(G.carTimer<=0){ spawnCar(); G.carTimer=carIv*(.7+Math.random()*.6); }
+  G.bikeTimer-=dt; if(G.bikeTimer<=0){ spawnBike(); G.bikeTimer=3.2+Math.random()*3.5; }
+  G.pedTimer-=dt; if(G.pedTimer<=0){ spawnPed(); G.pedTimer=3.8+Math.random()*4.2; }
+  if(!G.ambActive){ G.ambTimer-=dt; if(G.ambTimer<=0){ spawnAmbulance(); } }
+
+  // ambulance: auto's er vlak voor mogen (moeten) doorrijden
+  for(const c of G.cars) if(c.kind==='car') c.ignoreLights=false;
+  const amb=G.cars.find(c=>c.kind==='amb' && !c.gone && !c.crashed);
+  if(amb){
+    for(const c of G.cars)
+      if(c!==amb && c.path===amb.path && c.s>amb.s && c.s-amb.s<230 && !c.crashed)
+        c.ignoreLights=true;
+  }
+
+  // auto's
+  for(const c of G.cars){
+    if(c.gone) continue;
+    if(c.crashed){
+      c.crashT+=dt;
+      if(c.crashT>3.5){
+        c.gone=true;
+        if(c.kind==='amb'){ G.ambActive=false; sirenStop(); G.ambTimer=45+Math.random()*35; }
+      }
+      continue;
+    }
+    const p=posAt(c.path,c.s); c.x=p.x; c.y=p.y; c.hx=p.hx; c.hy=p.hy; c.ang=p.ang;
+    let d=stopDistFor(c, CAR_STOP_S);
+    d=Math.min(d, aheadDist(c, G.cars));
+    const sBefore=c.s;
+    drive(c, d, dt);
+    redWall(c, CAR_STOP_S, sBefore);
+    // punten zodra de auto het kruispunt veilig verlaten heeft
+    if(!c.scored && c.s>CAR_STOP_S+60 && (c.x-CX)**2+(c.y-CY)**2 > 240*240){
+      c.scored=true;
+      if(c.kind==='amb'){
+        addScore(50, c.x, c.y); G.stats.ambs++;
+        say('🚑 Ambulance veilig doorgelaten! +50', 2600);
+      } else { addScore(10, c.x, c.y); G.stats.cars++; }
+    }
+    if(c.s>=c.path.len){
+      c.gone=true;
+      if(c.kind==='amb'){ G.ambActive=false; sirenStop(); G.ambTimer=45+Math.random()*35; }
+    }
+    c.blink+=dt;
+  }
+
+  // fietsers
+  for(const b of G.bikes){
+    if(b.gone) continue;
+    if(b.crashed){ b.crashT+=dt; if(b.crashT>3.5) b.gone=true; continue; }
+    const p=posAt(b.path,b.s); b.x=p.x; b.y=p.y; b.hx=p.hx; b.hy=p.hy; b.ang=p.ang;
+    let d=stopDistFor(b, BIKE_STOP_S);
+    d=Math.min(d, aheadDist(b, G.bikes));
+    const sBefore=b.s;
+    drive(b, d, dt);
+    redWall(b, BIKE_STOP_S, sBefore);
+    if(b.s>=b.path.len){ b.gone=true; addScore(4, b.x, b.y); G.stats.bikes++; }
+  }
+
+  // voetgangers
+  for(const p0 of G.peds){
+    if(p0.gone) continue;
+    if(p0.crashed){ p0.crashT+=dt; if(p0.crashT>3.5) p0.gone=true; continue; }
+    const p=posAt(p0.path,p0.s); p0.x=p.x; p0.y=p.y; p0.hx=p.hx; p0.hy=p.hy; p0.ang=p.ang;
+    let d=stopDistFor(p0, PED_STOP_S);
+    // bij knipperlicht: al overstekende voetgangers lopen sneller door
+    const st=pedLight[p0.arm].state;
+    const boost=(st==='orange' && p0.s>PED_STOP_S)?1.5:1;
+    const vmaxOld=p0.vmax; p0.vmax*=boost;
+    d=Math.min(d, aheadDist(p0, G.peds));
+    const sBefore=p0.s;
+    drive(p0, d, dt);
+    p0.vmax=vmaxOld;
+    redWall(p0, PED_STOP_S, sBefore);
+    if(p0.s>=p0.path.len){ p0.gone=true; addScore(2, p0.x, p0.y); G.stats.peds++; }
+    p0.bob+=dt*6;
+  }
+
+  // botsingen (alleen rond het kruisingsvlak checken)
+  const movers=[...G.cars,...G.bikes,...G.peds].filter(e=>!e.gone &&
+    (e.x-CX)**2+(e.y-CY)**2 < 320*320);
+  for(let i=0;i<movers.length;i++)
+    for(let j=i+1;j<movers.length;j++){
+      const a=movers[i], b=movers[j];
+      if(a.crashed && b.crashed) continue;
+      const carA=a.kind==='car'||a.kind==='amb', carB=b.kind==='car'||b.kind==='amb';
+      if(!carA && !carB) continue;         // fietser/voetganger onderling: geen crash
+      if(collide(a,b)) crash(a,b);
+    }
+
+  // opruimen
+  if(G.cars.length>80) G.cars=G.cars.filter(c=>!c.gone);
+  if(G.bikes.length>50) G.bikes=G.bikes.filter(b=>!b.gone);
+  if(G.peds.length>50) G.peds=G.peds.filter(p=>!p.gone);
+
+  // effecten
+  for(const e of G.effects){ e.t+=dt; e.x+=e.vx*dt; e.y+=e.vy*dt; e.vx*=.92; e.vy*=.92; }
+  G.effects=G.effects.filter(e=>e.t<e.life);
+  for(const f of G.floats) f.t+=dt;
+  G.floats=G.floats.filter(f=>f.t<1.1);
+  G.shake=Math.max(0, G.shake-dt*18);
+
+  updateHud();
+}
+function addScore(n,x,y){
+  G.score+=n;
+  G.floats.push({x,y,t:0,txt:'+'+n});
+}
+
+/* ================================================================
+   TEKENEN
+   ================================================================ */
+const bg=document.createElement('canvas'); bg.width=W; bg.height=W;
+(function drawBackground(){
+  const c=bg.getContext('2d');
+  // gras
+  c.fillStyle='#6f9e57'; c.fillRect(0,0,W,W);
+  c.fillStyle='rgba(255,255,255,.045)';
+  for(let i=0;i<260;i++) c.fillRect(Math.random()*W, Math.random()*W, 2, 2);
+
+  const arm=(k,fn)=>{ c.save(); c.translate(CX,CY); c.rotate(k*Math.PI/2); c.translate(-CX,-CY); fn(); c.restore(); };
+
+  // trottoirs
+  c.fillStyle='#b7b7ac';
+  c.fillRect(348,348,204,204);
+  for(let k=0;k<4;k++) arm(k,()=>c.fillRect(376,534,176,370));
+  // asfalt
+  c.fillStyle='#4a4d52';
+  c.fillRect(366,366,168,168);
+  for(let k=0;k<4;k++) arm(k,()=>c.fillRect(394,534,140,370));
+
+  for(let k=0;k<4;k++) arm(k,()=>{
+    // kantlijnen
+    c.strokeStyle='#e8e8e8'; c.lineWidth=2; c.setLineDash([]);
+    line(c,396,602,396,900); line(c,532,602,532,900);
+    // middenas (scheiding rijrichtingen)
+    c.lineWidth=2.5; line(c,450,600,450,900);
+    // uitgaande rijstrookscheiding
+    c.setLineDash([12,10]); c.lineWidth=2; line(c,422,600,422,900);
+    // voorsorteerstroken: doorgetrokken vlak voor de streep, daarna gestreept
+    c.setLineDash([]); line(c,478,598,478,660); line(c,506,598,506,660);
+    c.setLineDash([12,10]); line(c,478,660,478,900); line(c,506,660,506,900);
+    c.setLineDash([]);
+    // stopstreep (alleen inkomende helft)
+    c.fillStyle='#f2f2f2'; c.fillRect(452,596,82,5);
+    // zebrapad
+    for(let x=398;x<531;x+=15) c.fillRect(x,563,8,18);
+    // fietsoversteek: rood met blokmarkering
+    c.fillStyle='#a8493e'; c.fillRect(380,544,168,12);
+    c.fillStyle='#f2f2f2';
+    for(let x=384;x<545;x+=14){ c.fillRect(x,540.5,6,5); c.fillRect(x,554.5,6,5); }
+    // pijlen op de voorsorteerstroken
+    drawArrow(c,464,636,'L'); drawArrow(c,492,636,'S'); drawArrow(c,520,636,'R');
+  });
+
+  // decoratie: bomen en huizen op de hoeken
+  const tree=(x,y,r)=>{ c.fillStyle='rgba(0,0,0,.18)'; c.beginPath(); c.arc(x+3,y+4,r,0,7); c.fill();
+    c.fillStyle='#3e6b34'; c.beginPath(); c.arc(x,y,r,0,7); c.fill();
+    c.fillStyle='#4e8040'; c.beginPath(); c.arc(x-r*.25,y-r*.25,r*.62,0,7); c.fill(); };
+  const house=(x,y,w,h,col)=>{ c.fillStyle='rgba(0,0,0,.15)'; c.fillRect(x+4,y+5,w,h);
+    c.fillStyle=col; c.fillRect(x,y,w,h);
+    c.fillStyle='#8b3a2f'; c.fillRect(x-3,y-3,w+6,h*.36);
+    c.fillStyle='#d9c88f'; for(let i=0;i<Math.floor(w/22);i++) c.fillRect(x+8+i*22, y+h*.5, 10,12); };
+  house(80,95,120,70,'#c8bda6'); house(660,110,140,64,'#bfae9a');
+  house(95,700,130,66,'#cbb9a2'); house(680,715,120,70,'#c2b19c');
+  tree(255,180,26); tree(160,255,22); tree(700,250,25); tree(770,320,20);
+  tree(200,640,24); tree(300,760,21); tree(645,660,26); tree(760,600,21);
+  tree(60,420,18); tree(845,455,18);
+
+  function line(c,x1,y1,x2,y2){ c.beginPath(); c.moveTo(x1,y1); c.lineTo(x2,y2); c.stroke(); }
+  function drawArrow(c,x,y,type){
+    c.strokeStyle='#f2f2f2'; c.fillStyle='#f2f2f2'; c.lineWidth=3.5; c.setLineDash([]);
+    c.beginPath(); c.moveTo(x,y+16); c.lineTo(x,y-2); c.stroke();
+    if(type==='S'){
+      c.beginPath(); c.moveTo(x,y-12); c.lineTo(x-5.5,y-1); c.lineTo(x+5.5,y-1); c.closePath(); c.fill();
+    } else {
+      const s=type==='L'?-1:1;
+      c.beginPath(); c.moveTo(x,y-1); c.lineTo(x+9*s,y-1); c.stroke();
+      c.beginPath(); c.moveTo(x+14*s,y-1); c.lineTo(x+5*s,y-6.5); c.lineTo(x+5*s,y+4.5); c.closePath(); c.fill();
+    }
+  }
+})();
+
+const LAMP={red:'#ff4b3e', orange:'#ffa726', green:'#3ddc6a'};
+const LAMP_DIM={red:'#57221f', orange:'#54401a', green:'#1c4a2a'};
+let hoverLight=null;
+
+function render(){
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle='#6f9e57'; ctx.fillRect(0,0,cv.width,cv.height);   // gras tot in de hoeken
+  ctx.save();
+  ctx.setTransform(view.scale*view.dpr,0,0, view.scale*view.dpr, view.ox*view.dpr, view.oy*view.dpr);
+  if(G.shake>0) ctx.translate((Math.random()-.5)*G.shake, (Math.random()-.5)*G.shake);
+  ctx.drawImage(bg,0,0);
+
+  // voetgangers
+  for(const p of G.peds) if(!p.gone) drawPed(p);
+  // fietsers
+  for(const b of G.bikes) if(!b.gone) drawBike(b);
+  // auto's
+  for(const c of G.cars) if(!c.gone) drawCar(c);
+  // stoplichten
+  for(const L of lights) drawLight(L);
+  // vonken
+  for(const e of G.effects){
+    ctx.globalAlpha=1-e.t/e.life;
+    ctx.fillStyle=e.c; ctx.beginPath(); ctx.arc(e.x,e.y,3,0,7); ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  // zwevende scores
+  ctx.font='bold 15px sans-serif'; ctx.textAlign='center';
+  for(const f of G.floats){
+    ctx.globalAlpha=1-f.t/1.1;
+    ctx.fillStyle='#fff'; ctx.strokeStyle='rgba(0,0,0,.6)'; ctx.lineWidth=3;
+    ctx.strokeText(f.txt, f.x, f.y-18-f.t*22);
+    ctx.fillText(f.txt, f.x, f.y-18-f.t*22);
+  }
+  ctx.globalAlpha=1;
+  ctx.restore();
+}
+
+function drawCar(c){
+  ctx.save(); ctx.translate(c.x,c.y); ctx.rotate(c.ang);
+  const L=c.len, Wd=c.wid, fade=c.crashed?Math.max(0,1-(c.crashT-2.3)/1.2):1;
+  ctx.globalAlpha=fade;
+  // schaduw
+  ctx.fillStyle='rgba(0,0,0,.25)';
+  rr(ctx,-L/2+2,-Wd/2+2,L,Wd,4); ctx.fill();
+  ctx.fillStyle=c.crashed?'#5a5a5a':c.color;
+  rr(ctx,-L/2,-Wd/2,L,Wd,4); ctx.fill();
+  // cabine + ruiten
+  ctx.fillStyle='rgba(20,26,34,.8)';
+  rr(ctx,-L/2+7,-Wd/2+2.5,L*.52,Wd-5,3); ctx.fill();
+  ctx.fillStyle=c.crashed?'#777':shade(c.color,1.25);
+  rr(ctx,-L/2+11,-Wd/2+3,L*.34,Wd-6,2.5); ctx.fill();
+  if(c.kind==='amb' && !c.crashed){
+    ctx.fillStyle='#e33'; ctx.fillRect(-L/2,-2,L,4);
+    const on=Math.floor(c.blink*6)%2===0;
+    ctx.fillStyle=on?'#3af':'#f43'; ctx.beginPath(); ctx.arc(2,-4,2.6,0,7); ctx.fill();
+    ctx.fillStyle=on?'#f43':'#3af'; ctx.beginPath(); ctx.arc(2, 4,2.6,0,7); ctx.fill();
+    ctx.save(); ctx.globalAlpha=.28*fade;
+    ctx.fillStyle=on?'#3af':'#f43'; ctx.beginPath(); ctx.arc(2,0,13+3*Math.sin(c.blink*12),0,7); ctx.fill();
+    ctx.restore();
+  }
+  if(c.crashed){
+    // rookwolkjes
+    ctx.globalAlpha=.5*fade;
+    ctx.fillStyle='#999';
+    for(let i=0;i<3;i++){
+      const t=(c.crashT*1.4+i*.6)%1.8;
+      ctx.beginPath(); ctx.arc(-4+i*5, -t*9, 3+t*3.5,0,7); ctx.fill();
+    }
+  }
+  ctx.restore(); ctx.globalAlpha=1;
+}
+function drawBike(b){
+  ctx.save(); ctx.translate(b.x,b.y); ctx.rotate(b.ang);
+  const fade=b.crashed?Math.max(0,1-(b.crashT-2.3)/1.2):1;
+  ctx.globalAlpha=fade;
+  ctx.strokeStyle='#26292e'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(-6,0); ctx.lineTo(6,0); ctx.stroke();
+  ctx.fillStyle='#26292e';
+  ctx.beginPath(); ctx.arc(-6,0,3,0,7); ctx.fill();
+  ctx.beginPath(); ctx.arc(6,0,3,0,7); ctx.fill();
+  ctx.fillStyle=b.crashed?'#666':b.color;
+  ctx.beginPath(); ctx.arc(-1,0,4,0,7); ctx.fill();
+  ctx.fillStyle='#e8c07a'; ctx.beginPath(); ctx.arc(2.5,0,2.4,0,7); ctx.fill();
+  ctx.restore(); ctx.globalAlpha=1;
+}
+function drawPed(p){
+  ctx.save(); ctx.translate(p.x,p.y);
+  const fade=p.crashed?Math.max(0,1-(p.crashT-2.3)/1.2):1;
+  ctx.globalAlpha=fade;
+  const bob=p.crashed?0:Math.sin(p.bob)*1;
+  ctx.fillStyle='rgba(0,0,0,.25)'; ctx.beginPath(); ctx.arc(1.5,2,4.4,0,7); ctx.fill();
+  ctx.fillStyle=p.crashed?'#777':p.color;
+  ctx.beginPath(); ctx.arc(bob*.4,0,4.2,0,7); ctx.fill();
+  ctx.fillStyle='#4a3626'; ctx.beginPath(); ctx.arc(bob*.4,0,2.1,0,7); ctx.fill();
+  ctx.restore(); ctx.globalAlpha=1;
+}
+function drawLight(L){
+  ctx.save(); ctx.translate(L.x,L.y); ctx.rotate(L.arm*Math.PI/2);
+  const hover = hoverLight===L;
+  if(hover){ ctx.strokeStyle='rgba(255,255,255,.9)'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(0,0,L.hitR+3,0,7); ctx.stroke(); }
+  if(L.flash>0){ ctx.strokeStyle=`rgba(255,255,255,${L.flash*2.2})`; ctx.lineWidth=2.5;
+    ctx.beginPath(); ctx.arc(0,0,L.hitR+4+(0.4-L.flash)*26,0,7); ctx.stroke(); }
+
+  if(L.kind==='car'){
+    ctx.fillStyle='#1c1f24';
+    rr(ctx,-15,-8,30,16,5); ctx.fill();
+    ctx.strokeStyle='#3a3f47'; ctx.lineWidth=1; rr(ctx,-15,-8,30,16,5); ctx.stroke();
+    lamp(-9,0,'red', L.state==='red');
+    lamp(0,0,'orange', L.state==='orange');
+    lamp(9,0,'green', L.state==='green');
+    // richting-indicator op het huisje
+    ctx.fillStyle='rgba(255,255,255,.85)'; ctx.font='bold 8px sans-serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+  } else {
+    ctx.fillStyle='#1c1f24'; rr(ctx,-9,-9,18,18,4); ctx.fill();
+    ctx.strokeStyle='#3a3f47'; ctx.lineWidth=1; rr(ctx,-9,-9,18,18,4); ctx.stroke();
+    let col;
+    if(L.state==='green') col=LAMP.green;
+    else if(L.state==='red') col=LAMP.red;
+    else col = (L.kind==='ped')
+      ? (Math.floor(performance.now()/280)%2? LAMP.green : LAMP_DIM.green)
+      : LAMP.orange;
+    ctx.fillStyle=col; ctx.beginPath(); ctx.arc(0,0,5.2,0,7); ctx.fill();
+    if(L.state==='green' || L.state==='orange'){
+      ctx.save(); ctx.globalAlpha=.35; ctx.fillStyle=col;
+      ctx.beginPath(); ctx.arc(0,0,9,0,7); ctx.fill(); ctx.restore();
+    }
+    // pictogram
+    ctx.fillStyle='#14161a';
+    if(L.kind==='bike'){
+      ctx.strokeStyle='#14161a'; ctx.lineWidth=1.2;
+      ctx.beginPath(); ctx.arc(-2.5,1.5,2,0,7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(2.5,1.5,2,0,7); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-2.5,1.5); ctx.lineTo(0,-2.5); ctx.lineTo(2.5,1.5); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(0,-2.6,1.4,0,7); ctx.fill();
+      ctx.fillRect(-1.1,-1.2,2.2,4.4);
+    }
+  }
+  ctx.restore();
+
+  function lamp(x,y,name,on){
+    ctx.fillStyle=on?LAMP[name]:LAMP_DIM[name];
+    ctx.beginPath(); ctx.arc(x,y,3.9,0,7); ctx.fill();
+    if(on){ ctx.save(); ctx.globalAlpha=.4; ctx.fillStyle=LAMP[name];
+      ctx.beginPath(); ctx.arc(x,y,7.5,0,7); ctx.fill(); ctx.restore(); }
+  }
+}
+function rr(c,x,y,w,h,r){ c.beginPath(); c.roundRect(x,y,w,h,r); }
+function shade(hex,f){
+  const n=parseInt(hex.slice(1),16);
+  const r=Math.min(255,((n>>16)&255)*f)|0, g=Math.min(255,((n>>8)&255)*f)|0, b=Math.min(255,(n&255)*f)|0;
+  return `rgb(${r},${g},${b})`;
+}
+
+/* ---------- HUD / overlays ---------- */
+const $=id=>document.getElementById(id);
+function updateHud(){
+  $('score').textContent=G.score;
+  $('lives').textContent='❤️'.repeat(Math.max(0,G.lives))+'🖤'.repeat(Math.max(0,3-G.lives));
+  const m=Math.floor(G.t/60), s=Math.floor(G.t%60);
+  $('time').textContent=`${m}:${String(s).padStart(2,'0')}`;
+}
+let bannerTimeout=null;
+function say(txt,ms=2500){
+  const b=$('banner'); b.textContent=txt; b.style.opacity=1;
+  clearTimeout(bannerTimeout);
+  bannerTimeout=setTimeout(()=>b.style.opacity=0, ms);
+}
+function gameOver(){
+  G.state='over'; sirenStop();
+  $('finalScore').textContent=G.score;
+  $('finalStats').textContent=
+    `🚗 ${G.stats.cars} auto's · 🚲 ${G.stats.bikes} fietsers · 🚶 ${G.stats.peds} voetgangers · 🚑 ${G.stats.ambs} ambulances veilig doorgelaten`;
+  $('overOverlay').classList.remove('hidden');
+}
+function resetGame(){
+  G.state='play'; G.t=0; G.score=0; G.lives=3;
+  G.cars.length=0; G.bikes.length=0; G.peds.length=0;
+  G.effects.length=0; G.floats.length=0;
+  G.carTimer=1.0; G.bikeTimer=2.5; G.pedTimer=3.5;
+  G.ambTimer=40+Math.random()*15; G.ambActive=false;
+  G.lastLifeLoss=-9; G.shake=0;
+  G.stats={cars:0,bikes:0,peds:0,ambs:0};
+  for(const L of lights){ L.state='red'; L.t=0; }
+  sirenStop();
+  $('overOverlay').classList.add('hidden');
+  $('startOverlay').classList.add('hidden');
+  updateHud();
+}
+
+/* ---------- input (muis + touch via pointer events) ---------- */
+function canvasPos(e){
+  return [(e.clientX-view.ox)/view.scale, (e.clientY-view.oy)/view.scale];
+}
+function lightAt(x,y,maxR){
+  let best=null, bd=1e9;
+  for(const L of lights){
+    const r=Math.max(L.hitR+6, maxR||0);
+    const d=(L.x-x)**2+(L.y-y)**2;
+    if(d<r*r && d<bd){ bd=d; best=L; }
+  }
+  return best;
+}
+cv.addEventListener('pointermove',e=>{
+  if(e.pointerType!=='mouse') return;
+  const [x,y]=canvasPos(e);
+  hoverLight=lightAt(x,y);
+  cv.style.cursor=hoverLight?'pointer':'default';
+});
+cv.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  if(G.state!=='play'||G.paused) return;
+  audio();
+  const [x,y]=canvasPos(e);
+  // op touch een ruimer raakvlak (vingers zijn geen muispijlen)
+  const L=lightAt(x,y, e.pointerType==='mouse'?0:32);
+  if(L) clickLight(L);
+});
+document.addEventListener('gesturestart',e=>e.preventDefault());   // iOS pinch-zoom uit
+document.addEventListener('keydown',e=>{
+  if(e.key==='p'||e.key==='P') togglePause();
+  if(e.key==='m'||e.key==='M') toggleMute();
+});
+function togglePause(){
+  if(G.state!=='play') return;
+  G.paused=!G.paused;
+  $('pauseOverlay').classList.toggle('hidden',!G.paused);
+  if(G.paused) sirenStop(); else if(G.ambActive) sirenStart();
+}
+function toggleMute(){
+  G.muted=!G.muted;
+  $('muteBtn').textContent=G.muted?'🔇':'🔊';
+  if(G.muted) sirenStop(); else if(G.ambActive && G.state==='play' && !G.paused) sirenStart();
+}
+$('startBtn').onclick=()=>{ audio(); resetGame(); };
+$('restartBtn').onclick=()=>resetGame();
+$('resumeBtn').onclick=()=>togglePause();
+$('pauseBtn').onclick=()=>togglePause();
+$('muteBtn').onclick=()=>toggleMute();
+
+/* ---------- fullscreen: canvas vult het hele scherm ----------
+   'Cover'-schaling: de wereld (900×900) vult het volledige scherm en de
+   randen van de toeleidende wegen vallen buiten beeld. Op extreem brede
+   schermen begrenzen we de zoom zodat het kruispunt zelf altijd past.  */
+const view={scale:1, ox:0, oy:0, dpr:1};
+function fit(){
+  const w=window.innerWidth, h=window.innerHeight;
+  view.dpr=Math.min(2, window.devicePixelRatio||1);
+  cv.width=Math.round(w*view.dpr); cv.height=Math.round(h*view.dpr);
+  cv.style.width=w+'px'; cv.style.height=h+'px';
+  let s=Math.max(w,h)/W;                       // bedek het hele scherm
+  s=Math.min(s, Math.min(w,h)/540);            // maar houd het kruispunt in beeld
+  view.scale=s;
+  view.ox=(w-W*s)/2; view.oy=(h-W*s)/2;
+}
+window.addEventListener('resize',fit);
+window.addEventListener('orientationchange',()=>setTimeout(fit,120));
+if(window.visualViewport) visualViewport.addEventListener('resize',fit);
+fit();
+
+/* ---------- hoofdlus ---------- */
+let last=performance.now();
+function loop(now){
+  const dt=Math.min(.05,(now-last)/1000); last=now;
+  if(G.state==='play' && !G.paused) update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+render();
+</script>
+</body>
+</html>
